@@ -1,0 +1,9 @@
+.git
+.venv
+.env
+.reqvalidator_cache
+reports
+tests
+docs-internal
+__pycache__
+*.pyc

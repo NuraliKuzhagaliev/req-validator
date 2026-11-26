@@ -92,6 +92,32 @@ def evaluate(llm=None) -> dict:
     return {"rows": rows, "total": (A, B, C, P, R, 2 * P * R / (P + R) if P + R else 0.0), "details": details}
 
 
+def expert_recall(llm=None) -> tuple[list[tuple[str, bool, str]], float, int]:
+    """How many of the team's manual expert findings for the organisers' document did the agent locate?
+    A finding 'locates' an item when its evidence overlaps any item quote (type-agnostic)."""
+    import yaml
+    root = Path(__file__).resolve().parents[2]
+    items = yaml.safe_load((root / "tests" / "fixtures" / "expert_reference.yaml").read_text(encoding="utf-8"))["items"]
+    res = run_pipeline(load_document(root / "docs" / "requirements.md"), llm, critic=llm is not None)
+    found = [f for f in res.findings if f.severity != "info"]
+    rows = []
+    for it in items:
+        hit = next((f for f in found if any(overlaps(e.quote, q) for e in f.evidence for q in it["quotes"])), None)
+        rows.append((it["id"], hit is not None, it["note"]))
+    n = sum(1 for _i, ok, _n in rows if ok)
+    return rows, n / len(rows), len(found)
+
+
+def expert_markdown(mode: str, rows: list, rec: float, n_found: int) -> str:
+    hit = sum(1 for _i, ok, _n in rows if ok)
+    head = [f"## Экспертный эталон по docs/requirements.md ({mode})", "",
+            f"Охвачено {hit} из {len(rows)} (**{rec:.0%}**); всего нарушений в отчёте: {n_found}.", "",
+            "| ID | Найдено | Суть |", "| :--- | :--- | :--- |"]
+    body = [f"| {i} | {'✔' if ok else '✖'} | {n} |" for i, ok, n in rows]
+    nl = chr(10)
+    return nl + nl.join(head + body) + nl
+
+
 def to_markdown(res: dict, mode: str) -> str:
     out = [f"# Оценка качества агента ({mode})", "", f"Дата: {dt.date.today()} · фикстуры: `tests/fixtures/synthetic/` "
            "(4 документа, разметка `expected_defects.yaml`)", "",
@@ -108,6 +134,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--llm", action="store_true", help="использовать Gemini (нужен GEMINI_API_KEY)")
     ap.add_argument("--write", help="записать таблицу в файл")
+    ap.add_argument("--expert", action="store_true", help="охват экспертного эталона по документу организаторов")
     args = ap.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -128,6 +155,9 @@ def main() -> int:
                            rpm=float(os.environ.get("GEMINI_RPM", 8)), cache=ResponseCache(Path(".reqvalidator_cache")))
         mode = f"полный прогон: {llm.primary_model}"
     text = to_markdown(evaluate(llm), mode)
+    if args.expert:
+        rows, rec, n_found = expert_recall(llm)
+        text += expert_markdown(mode, rows, rec, n_found)
     print(text)
     if args.write:
         Path(args.write).write_text(text, encoding="utf-8")
