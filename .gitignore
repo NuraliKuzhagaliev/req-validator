@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.cache/
+.reqvalidator_cache/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+reports/*
+!reports/.gitkeep
+*.swp
+.DS_Store
+Thumbs.db
