@@ -124,9 +124,10 @@ class Document:
                 parts.append(f"п. {m.group(1)}")
             parts.append(f"раздел «{sec}»")
         if line_j is not None and self.lines[line_j].no != ln.no:
-            parts.append(f"строки {ln.no}–{self.lines[line_j].no}")
+            a, b = (ln.pline, self.lines[line_j].pline) if ln.pline and self.lines[line_j].page == ln.page else (ln.no, self.lines[line_j].no)
+            parts.append(f"строки {a}–{b}")
         else:
-            parts.append(f"строка {ln.no}")
+            parts.append(f"строка {ln.pline or ln.no}")
         return ", ".join(parts)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 
@@ -36,6 +37,9 @@ class ResponseCache:
     def put(self, key: str, payload: dict) -> None:
         if not self.enabled or not self.dir:
             return
-        tmp = self.dir / f"{key}.tmp"
-        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.dir / f"{key}.json")
+        try:  # a cache write failure must never lose a paid response
+            tmp = self.dir / f"{key}.{os.getpid()}.tmp"
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self.dir / f"{key}.json")
+        except OSError:
+            pass

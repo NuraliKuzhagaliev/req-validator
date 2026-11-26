@@ -52,23 +52,28 @@ def _tokens(s: str) -> set[str]:
 def _similar(a: Finding, b: Finding) -> bool:
     if a.criterion != b.criterion and not (a.defect_type == b.defect_type == "contradiction"):
         return False
+    if a.defect_type == b.defect_type == "contradiction" and len(a.req_ids) == len(b.req_ids) == 2 \
+            and set(a.req_ids) != set(b.req_ids):
+        return False  # different pairs are different contradictions
     if a.req_ids and b.req_ids and not set(a.req_ids) & set(b.req_ids):
         return False
     ta = _tokens(" ".join(e.quote for e in a.evidence))
     tb = _tokens(" ".join(e.quote for e in b.evidence))
-    if not ta or not tb:
+    if not ta or not tb or len(ta & tb) / len(ta | tb) < 0.7:
         return False
-    j = len(ta & tb) / len(ta | tb)
-    if j >= 0.6:
-        return True
-    # same defect on the same requirement and the quotes overlap substantially
-    return j >= 0.35 and bool(set(a.req_ids) & set(b.req_ids)) and (_tokens(a.title) & _tokens(b.title)).__len__() >= 2
+    if a.source == b.source:  # two findings from the same stage must also have similar titles
+        wa, wb = _tokens(a.title), _tokens(b.title)
+        return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.5
+    return True
 
 
 def dedupe(findings: list[Finding]) -> list[Finding]:
     """Merge duplicates (rule vs LLM, set-level vs contradiction pass): keep the more severe / richer one."""
     kept: list[Finding] = []
-    for f in sorted(findings, key=lambda x: (SEVERITY_RANK[x.severity], not x.source.startswith("llm"))):
+    # sort by content only (never by LLM output order) so results are deterministic
+    key = lambda x: (SEVERITY_RANK[x.severity], not x.source.startswith("llm"), x.criterion, x.title,  # noqa: E731
+                     tuple(x.req_ids), x.evidence[0].quote if x.evidence else "")
+    for f in sorted(findings, key=key):
         dup = next((k for k in kept if _similar(k, f)), None)
         if dup is None:
             kept.append(f)
@@ -79,9 +84,6 @@ def dedupe(findings: list[Finding]) -> list[Finding]:
             dup.suggestion = f.suggestion
         if len(f.explanation) > len(dup.explanation) and f.source.startswith("llm") and dup.source.startswith("llm"):
             dup.explanation = f.explanation
-        for rid in f.req_ids:
-            if rid not in dup.req_ids:
-                dup.req_ids.append(rid)
     return kept
 
 
@@ -136,10 +138,12 @@ def run_pipeline(doc: Document, llm: LLMClient | None, progress: Callable[[str],
     else:
         progress("[3-4/6] LLM-этапы пропущены (режим --offline)")
 
-    findings = dedupe(findings)
     progress("[5/6] Проверка цитат и критик…")
     rid_pos = {r.rid: i for i, r in enumerate(seg.requirements)}
-    findings, vstats = verify_findings(doc, findings, seg.requirements)
+    findings, vstats = verify_findings(doc, findings, seg.requirements)  # verify first: a bad LLM quote must not absorb a good rule finding
+    findings = dedupe(findings)
+    if len(doc.numbered_text()) > 400_000:
+        warnings.append("Документ длиннее 400 000 символов: в запросы к модели передана только его начальная часть.")
     for i, f in enumerate(sorted(findings, key=lambda x: _order_key(x, rid_pos)), 1):
         f.id = f"V-{i:03d}"
     rejected: list[Finding] = []

@@ -9,7 +9,7 @@ import json
 import re
 
 from ..document import Document, normalize
-from ..llm.base import LLMClient
+from ..llm.base import LLMAuthError, LLMClient, LLMError
 from ..models import Block, Evidence, Finding
 from ..prompts import load, system_prompt, wrap_data, wrap_document
 from ..rules.detectors import clean, evidence_for
@@ -38,7 +38,12 @@ def refine_segmentation(llm: LLMClient, doc: Document, blocks: list[Block]) -> d
     for chunk in _chunks(cand, BATCH_SEG):
         listing = "\n".join(f"[{b.idx}] ({b.section} | {b.kind}) {b.text[:600]}" for b in chunk)
         user = f"{load('segment')}\n\nБЛОКИ:\n{wrap_data(doc, 'DOCUMENT_BLOCKS', listing)}"
-        res = llm.generate(system=system_prompt(), user=user, schema=SegResult, tag="segment")
+        try:
+            res = llm.generate(system=system_prompt(), user=user, schema=SegResult, tag="segment")
+        except LLMAuthError:
+            raise
+        except LLMError:
+            continue  # keep overrides from earlier chunks; this chunk falls back to the deterministic baseline
         for sb in res.blocks:
             b = by_idx.get(sb.idx)
             if not b:

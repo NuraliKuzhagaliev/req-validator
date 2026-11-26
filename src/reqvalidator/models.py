@@ -13,6 +13,7 @@ class Line(BaseModel):
     no: int  # 1-based line number in the extracted text
     text: str
     page: int | None = None
+    pline: int = 0  # line number within the page (PDF)
     section: str = ""  # heading path, e.g. "Часть A › Функциональные требования"
 
 

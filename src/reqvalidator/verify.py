@@ -43,11 +43,21 @@ def verify_evidence(doc: Document, ev: Evidence) -> str:
     return "none"
 
 
+def anchor_quote(doc: Document) -> str:
+    """First reasonably long line of the document: anchor for findings about absence / document-level gaps."""
+    from .document import normalize
+    for ln in doc.lines:
+        if len(normalize(ln.text)) >= 8:
+            return " ".join(ln.text.replace("#", " ").replace("*", " ").split())
+    return doc.title
+
+
 def verify_findings(doc: Document, findings: list[Finding], reqs: list[Requirement]) -> tuple[list[Finding], VerifyStats]:
     st = VerifyStats()
     by_rid = {r.rid: r for r in reqs}
     kept: list[Finding] = []
     for f in findings:
+        f.req_ids = [r for r in f.req_ids if r in by_rid]  # drop invented requirement IDs (e.g. R-999)
         ok = True
         reason = ""
         for ev in f.evidence:
@@ -59,25 +69,29 @@ def verify_findings(doc: Document, findings: list[Finding], reqs: list[Requireme
                 st.fuzzy += 1
             else:
                 ok, reason = False, f"цитата не найдена в документе: «{ev.quote[:90]}»"
-        if not ok and f.source == "llm:gap":
-            # a gap is an absence: anchor it to a related requirement (or give up on the anchor, not on the gap)
+        if ok and f.source == "llm:per_req" and f.req_ids and f.evidence and f.evidence[0].line_start:
+            r = by_rid[f.req_ids[0]]
+            if not r.line_start <= f.evidence[0].line_start <= r.line_end:
+                ok, reason = False, f"цитата взята не из требования {r.rid}"
+        absent_type = f.source == "llm:gap" or (f.source == "llm:set" and f.criterion in (
+            "ranked", "modifiable", "traceable", "set_validatable", "set_complete"))
+        if not ok and absent_type and f.evidence:
+            # an absence has no verbatim text: anchor it to a related requirement or the document start, never top severity
             anchor = next((by_rid[r] for r in f.req_ids if r in by_rid), None)
-            if anchor:
-                ev = Evidence(quote=" ".join(anchor.text.replace("**", "").split())[:200])
-                if verify_evidence(doc, ev) != "none":
-                    f.evidence = [ev]
-                    st.reanchored += 1
-                    ok = True
-        if not ok and f.evidence and f.source == "llm:set" and f.criterion in ("ranked", "modifiable", "traceable", "set_validatable", "set_complete"):
-            ev = f.evidence[0]
-            ev.quote = doc.title
-            if verify_evidence(doc, ev) != "none":
+            ev = Evidence(quote=" ".join(anchor.text.split())[:200] if anchor else anchor_quote(doc))
+            if verify_evidence(doc, ev) == "none" and anchor:
+                ev = Evidence(quote=anchor_quote(doc))
+                verify_evidence(doc, ev)
+            if ev.verified:
+                f.evidence = [ev]
                 st.reanchored += 1
                 ok = True
-                if f.severity in ("critical", "major"):  # no verbatim quote -> cannot be a top-severity finding
+                if f.severity in ("critical", "major"):
                     f.original_severity, f.severity = f.severity, "minor"
         if not f.evidence:
             ok, reason = False, "нет цитаты"
+        if f.source.startswith("rule:") and f.evidence:
+            ok = True  # deterministic findings quote the source by construction; never counted as hallucinations
         if ok:
             kept.append(f)
         else:

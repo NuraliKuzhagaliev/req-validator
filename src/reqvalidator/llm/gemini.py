@@ -53,7 +53,8 @@ class GeminiClient:
         from google import genai
 
         self._genai = genai
-        self._client = genai.Client(api_key=api_key)
+        from google.genai import types as _t
+        self._client = genai.Client(api_key=api_key, http_options=_t.HttpOptions(timeout=180_000))  # ms
         self.primary_model = model
         self.fallback_model = fallback_model
         self.models = [model] + ([fallback_model] if fallback_model and fallback_model != model else [])
@@ -70,7 +71,8 @@ class GeminiClient:
     # ------------------------------------------------------------------ public
     def generate(self, *, system: str, user: str, schema: type[T], tag: str) -> T:
         schema_json = json.dumps(schema.model_json_schema(), sort_keys=True)
-        key = self.cache.key(PROMPT_VERSION, system, user, schema.__name__, schema_json)
+        key = self.cache.key(PROMPT_VERSION, self.primary_model, self.fallback_model, self.thinking_level,
+                             system, user, schema.__name__, schema_json)
         hit = self.cache.get(key)
         if hit:
             try:
@@ -195,9 +197,11 @@ class GeminiClient:
                 _log(f"[llm] {e}; повтор")
                 time.sleep(delay)
                 delay = min(delay * 2, 60)
-            except (ConnectionError, TimeoutError, OSError) as e:
+            except LLMError:
+                raise
+            except Exception as e:  # httpx/network errors surface from the SDK with their own types
                 self.stats.retries += 1
-                _log(f"[llm] сеть: {e}; повтор через {delay:.0f} с")
+                _log(f"[llm] сеть/транспорт ({type(e).__name__}); повтор через {delay:.0f} с")
                 time.sleep(delay)
                 delay = min(delay * 2, 60)
         raise _ModelExhausted(f"{model}: исчерпаны попытки")

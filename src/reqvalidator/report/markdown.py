@@ -61,7 +61,7 @@ def safe(s: str) -> str:
     s = re.sub(r"\s+", " ", s or "").strip()
     for ch, rep in (("<", "&lt;"), (">", "&gt;"), ("[", "\\["), ("]", "\\]"), ("`", "'")):
         s = s.replace(ch, rep)
-    return re.sub(r"^(#+|[-*+]|\d+\.)\s", lambda m: "\\" + m.group(0), s)
+    return re.sub(r"^(#+|[-*+])\s", lambda m: "\\" + m.group(0), s)
 
 
 def sanitized(r: RunResult) -> RunResult:
@@ -85,7 +85,8 @@ def sanitized(r: RunResult) -> RunResult:
 
 def build_markdown(r: RunResult) -> str:
     r = sanitized(r)
-    p, sc = r.passport, r.score
+    p, sc = dict(r.passport), r.score
+    p["title"] = safe(p["title"])
     offline = p["mode"].startswith("offline")
     reqs: list[Requirement] = r.seg.requirements
     by_req: dict[str, list[Finding]] = defaultdict(list)
@@ -126,7 +127,7 @@ def build_markdown(r: RunResult) -> str:
 
     # 2. executive summary
     crit = [f for f in r.findings if f.severity == "critical"]
-    top_crit = sorted(r.findings, key=lambda f: (-{"critical": 3, "major": 2, "minor": 1, "info": 0}[f.severity], -f.priority))[:5]
+    top_crit = sorted([f for f in r.findings if f.severity != "info"], key=lambda f: (-{"critical": 3, "major": 2, "minor": 1, "info": 0}[f.severity], -f.priority))[:5]
     first_fix = sorted(viol, key=lambda f: -f.priority)[:5]
     a("## 2. Краткое резюме для руководителя\n")
     a(f"**Вердикт:** {sc.light_ru}  \n**Индекс качества требований (RQS):** **{sc.rqs} / 100** "
@@ -293,7 +294,9 @@ def build_markdown(r: RunResult) -> str:
         reasons.append(f"{sc.counts['major']} существенных дефектов")
     reasons.append(f"индекс качества {sc.rqs}/100")
     a("Основание: " + "; ".join(reasons) + ".\n")
-    if sc.light == "red":
+    if sc.light == "none":
+        a("Требования в документе не обнаружены (проверьте формат и текстовый слой файла) — оценить документ невозможно.\n")
+    elif sc.light == "red":
         a("Разработку и написание тестов нужно приостановить до устранения пунктов ниже: иначе команда разработки и тестировщики "
           "по-разному поймут поведение, а приёмочные тесты будут спорными.\n")
     elif sc.light == "yellow":

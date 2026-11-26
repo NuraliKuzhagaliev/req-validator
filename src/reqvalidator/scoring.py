@@ -33,6 +33,11 @@ class Score:
 
 
 def compute(findings: list[Finding], reqs: list[Requirement], offline: bool = False) -> Score:
+    if not reqs:  # nothing to assess is NOT a pass
+        return Score(rqs=0.0, q_req=0.0, q_set=0.0, light="none",
+                     light_ru="⚪ Не оценено — в документе не найдено ни одного требования",
+                     verdict="Не оценено", counts={s: sum(1 for f in findings if f.severity == s) for s in SEVERITY_RANK},
+                     by_criterion={k: {"violations": 0, "affected": 0, "total": 0} for k in CRITERIA}, per_req={})
     per_req_w: Counter[str] = Counter()
     set_w = 0.0
     for f in findings:

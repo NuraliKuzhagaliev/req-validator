@@ -31,7 +31,8 @@ def mk(doc: Document, *, rids: list[str], criterion: str, severity: str, title: 
 
 def title_anchor(doc: Document) -> str:
     """Quote of the first non-empty line (used to anchor document-level findings)."""
-    return clean(next((ln.text for ln in doc.lines if ln.text.strip()), doc.name).lstrip("# "))
+    from ..verify import anchor_quote
+    return clean(anchor_quote(doc))
 
 
 def snippet(text: str, start: int, end: int, pad: int = 45) -> str:

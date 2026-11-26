@@ -70,6 +70,11 @@ def parse_blocks(doc: Document) -> list[Block]:
     i, n = 0, len(lines)
     table_header = ""
     md = doc.fmt in ("md", "markdown", "docx")
+    head_lines = set() if md else {sec.line for sec in doc.sections}
+    in_table = False
+
+    def first_cell(row: str) -> str:
+        return row.strip().strip("|").split("|")[0].strip().replace("**", "").replace("`", "")
 
     def add(kind: str, text: str, a: Line, b: Line, ctx: str = "") -> None:
         t = text.strip()
@@ -77,13 +82,20 @@ def parse_blocks(doc: Document) -> list[Block]:
             return
         blocks.append(Block(idx=len(blocks), kind=kind, text=t, section=a.section,  # type: ignore[arg-type]
                             line_start=a.no, line_end=b.no, page=a.page,
-                            doc_id=extract_doc_id(t) if kind in ("list_item", "paragraph") else "", context=ctx))
+                            doc_id=(extract_doc_id(t) if kind in ("list_item", "paragraph")
+                                    else extract_doc_id(first_cell(t) + " x") if kind == "table_row" else ""),
+                            context=ctx))
 
     while i < n:
         ln = lines[i]
         t = ln.text.strip()
         if not t or _HR.match(t):
             table_header = "" if not t.startswith("|") else table_header
+            in_table = in_table and t.startswith("|")
+            i += 1
+            continue
+        if ln.no in head_lines:  # numbered headings in PDF/TXT
+            add("heading", t, ln, ln)
             i += 1
             continue
         if t.startswith("```"):
@@ -104,13 +116,19 @@ def parse_blocks(doc: Document) -> list[Block]:
                 i += 1
                 continue
             nxt = lines[i + 1].text.strip() if i + 1 < n else ""
-            if _SEP_ROW.match(nxt):  # header row
+            first_row = not in_table
+            in_table = True
+            looks_header = first_row and nxt.startswith("|") and not extract_doc_id(first_cell(t) + " x") and (
+                bool(extract_doc_id(first_cell(nxt) + " x")) or
+                bool(re.fullmatch(r"(?i)(id|№|#|номер|req\w*|идентификатор)", first_cell(t))))
+            if _SEP_ROW.match(nxt) or looks_header:  # header row
                 table_header = t
             else:
                 add("table_row", t, ln, ln, ctx=table_header)
             i += 1
             continue
         table_header = ""
+        in_table = False
         m = _BULLET.match(ln.text)
         if m:
             j = i + 1
@@ -125,7 +143,7 @@ def parse_blocks(doc: Document) -> list[Block]:
         j = i + 1
         while j < n and lines[j].text.strip() and not _BULLET.match(lines[j].text) \
                 and not (md and lines[j - 1].text.endswith("  ")) \
-                and not lines[j].text.strip().startswith(("|", "```", "#")) \
+                and not lines[j].text.strip().startswith(("|", "```", "#")) and lines[j].no not in head_lines \
                 and not (extract_doc_id(lines[j].text) and extract_doc_id(lines[j].text) != extract_doc_id(ln.text)):
             j += 1
         add("paragraph", " ".join(x.text.strip() for x in lines[i:j]), ln, lines[j - 1])
