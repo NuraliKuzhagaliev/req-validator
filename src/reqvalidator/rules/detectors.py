@@ -227,7 +227,7 @@ def run_set_rules(doc: Document, seg: Segmentation, include_gaps: bool = False) 
     # dangling references to IDs
     defined = set(by_id)
     for r in reqs:
-        for m in re.finditer(r"(?<![\w-])([A-Za-zА-Яа-яЁё]{1,8}-\d+)(?![\w-])", r.text):
+        for m in re.finditer(r"(?<![\w=-])([A-ZА-ЯЁ][A-Za-zА-Яа-яЁё]{0,7}-\d+)(?![\w-])", r.text):  # ID-shaped: starts uppercase (not demo-42)
             ref = m.group(1)
             if ref not in defined and extract_doc_id(r.text) != ref and not re.match(r"(?i)(utf|iso|ipv|http|sha|x)-", ref):
                 out.append(mk(doc, rids=[r.rid], criterion="traceable", severity="major", scope="set",

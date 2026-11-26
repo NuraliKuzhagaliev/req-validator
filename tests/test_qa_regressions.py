@@ -144,3 +144,9 @@ def test_network_errors_become_llm_errors(tmp_path, monkeypatch):
     c._client = SimpleNamespace(models=SimpleNamespace(generate_content=boom))
     with pytest.raises(LLMError):
         c.generate(system="s", user="u", schema=Out, tag="t")
+
+
+def test_lowercase_example_values_are_not_dangling_requirement_refs(tmp_path):
+    res = run_pipeline(_doc(tmp_path, "# Doc\n## Функциональные требования\n* **FR-1.** Система должна принимать cardId=demo-42 и ссылаться на FR-9.\n"), None)
+    titles = [f.title for f in res.findings if f.source == "rule:DANGLING_REF"]
+    assert any("FR-9" in t for t in titles) and not any("demo-42" in t for t in titles)
