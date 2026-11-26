@@ -78,8 +78,19 @@ class SetResult(BaseModel):
     gaps: list[Gap] = Field(default_factory=list)
 
 
+class PairVerdict(BaseModel):
+    pair: int
+    analysis: str  # reasoning FIRST: what each side says about the same thing, then the decision
+    contradicts: bool
+    quote_a: str = ""
+    quote_b: str = ""
+    severity: Sev = "major"
+    explanation: str = ""
+    suggestion: str = ""
+
+
 class ContradictionResult(BaseModel):
-    contradictions: list[Contradiction] = Field(default_factory=list)
+    verdicts: list[PairVerdict] = Field(default_factory=list)
 
 
 class CriticItem(BaseModel):

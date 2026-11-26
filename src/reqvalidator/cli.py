@@ -9,8 +9,8 @@ from pathlib import Path
 from . import PROMPT_VERSION, __version__
 from .loaders import LoadError, load_document
 
-DEFAULT_MODEL = "gemini-3.8-flash"
-DEFAULT_FALLBACK = "gemini-3.5-flash-lite"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_FALLBACK = "gemini-4-hydrogen"
 
 NO_KEY_HELP = """\
 Не найден ключ GEMINI_API_KEY.
@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-critic", action="store_true", help="пропустить проход критика (экономит 1–3 запроса)")
     p.add_argument("--cache-dir", default=None, help="каталог кэша (по умолчанию .reqvalidator_cache рядом с запуском)")
     p.add_argument("--rpm", type=float, default=None, help="лимит запросов в минуту на стороне клиента (по умолчанию $GEMINI_RPM или 8)")
-    p.add_argument("--thinking", default=None, help="thinking_level для моделей Gemini 3.5+ (minimal|low|medium|high|default)")
+    p.add_argument("--thinking", default=None, help="thinking_level для моделей Gemini 3.5+ (auto = по этапам; либо low|medium|high|default для всех)")
     p.add_argument("--max-requests", type=int, default=None,
                    help="жёсткий лимит запросов к LLM на прогон (по умолчанию 80; 0 = без лимита)")
     p.add_argument("--verbose", "-v", action="store_true")
@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         from .llm.gemini import GeminiClient
         cache = ResponseCache(Path(args.cache_dir or ".reqvalidator_cache"), enabled=not args.no_cache)
         rpm = args.rpm or float(os.environ.get("GEMINI_RPM") or 8)
-        thinking = args.thinking or os.environ.get("GEMINI_THINKING_LEVEL") or "medium"
+        thinking = args.thinking or os.environ.get("GEMINI_THINKING_LEVEL") or "auto"
         max_req = 80 if args.max_requests is None else args.max_requests
         llm = GeminiClient(key, model, fallback, rpm=rpm, cache=cache, thinking_level=thinking, verbose=args.verbose,
                            max_requests=max_req)

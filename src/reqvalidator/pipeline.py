@@ -154,6 +154,10 @@ def run_pipeline(doc: Document, llm: LLMClient | None, progress: Callable[[str],
             if not d:
                 continue
             verdict, new_sev, reason = d
+            if f.defect_type == "contradiction" and verdict != "keep":
+                # contradictions were judged pair-by-pair with explicit reasoning; a weak critic must not overturn them
+                f.critic_note = f"Критик возражал, вывод сохранён: {reason}"
+                continue
             if verdict == "drop":
                 f.critic_note = reason
                 rejected.append(f)

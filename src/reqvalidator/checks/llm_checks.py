@@ -16,11 +16,11 @@ from ..rules.detectors import clean, evidence_for
 from ..rules.detectors import missing_topics as _missing_topics
 from ..segment import Segmentation
 from ..similarity import candidate_pairs
-from .schemas import ContradictionResult, CriticResult, PerReqResult, SegResult, SetResult
+from .schemas import Contradiction, ContradictionResult, CriticResult, PerReqResult, SegResult, SetResult
 
 BATCH_REQS = 12
 BATCH_SEG = 70
-PAIR_BATCH = 18
+PAIR_BATCH = 6
 CRITIC_BATCH = 30
 
 
@@ -148,7 +148,13 @@ def find_contradictions(llm: LLMClient, doc: Document, seg: Segmentation) -> lis
             for i, (a, b, _s) in enumerate(batch))
         user = f"{load('contradictions')}\n\nДОКУМЕНТ (контекст):\n{wrap_document(doc)}\n\nКАНДИДАТЫ:\n{wrap_data(doc, 'DOCUMENT_PAIRS', listing)}"
         res = llm.generate(system=system_prompt(), user=user, schema=ContradictionResult, tag="contradictions")
-        out.extend(_contradiction_finding(c, "llm:contradiction") for c in res.contradictions)
+        for v in res.verdicts:
+            if not v.contradicts or not (1 <= v.pair <= len(batch)) or not v.quote_a or not v.quote_b:
+                continue
+            a, b, _s = batch[v.pair - 1]
+            out.append(_contradiction_finding(Contradiction(
+                req_a=a.rid, req_b=b.rid, quote_a=v.quote_a, quote_b=v.quote_b, severity=v.severity,
+                explanation=v.explanation or v.analysis, suggestion=v.suggestion), "llm:contradiction"))
     return out
 
 

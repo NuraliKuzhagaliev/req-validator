@@ -30,11 +30,14 @@ def flat_schema(schema: type[BaseModel]) -> dict:
     raw = schema.model_json_schema()
     defs = raw.pop("$defs", {})
 
-    def walk(node):
+    def walk(node, in_properties: bool = False):
         if isinstance(node, dict):
             if "$ref" in node:
                 return walk(defs[node["$ref"].rsplit("/", 1)[-1]])
-            return {k: walk(v) for k, v in node.items() if k not in ("title", "default", "$defs")}
+            if in_properties:  # keys here are field NAMES (e.g. a field called "title"), never strip them
+                return {k: walk(v) for k, v in node.items()}
+            return {k: walk(v, in_properties=(k == "properties")) for k, v in node.items()
+                    if k not in ("title", "default", "$defs")}
         if isinstance(node, list):
             return [walk(x) for x in node]
         return node
@@ -48,7 +51,7 @@ def _log(msg: str) -> None:
 
 class GeminiClient:
     def __init__(self, api_key: str, model: str, fallback_model: str, rpm: float = 8,
-                 cache: ResponseCache | None = None, thinking_level: str = "medium", verbose: bool = False,
+                 cache: ResponseCache | None = None, thinking_level: str = "auto", verbose: bool = False,
                  max_requests: int = 0) -> None:
         from google import genai
 
@@ -71,7 +74,7 @@ class GeminiClient:
     # ------------------------------------------------------------------ public
     def generate(self, *, system: str, user: str, schema: type[T], tag: str) -> T:
         schema_json = json.dumps(schema.model_json_schema(), sort_keys=True)
-        key = self.cache.key(PROMPT_VERSION, self.primary_model, self.fallback_model, self.thinking_level,
+        key = self.cache.key(PROMPT_VERSION, self.primary_model, self.fallback_model, self.effective_thinking(tag),
                              system, user, schema.__name__, schema_json)
         hit = self.cache.get(key)
         if hit:
@@ -111,15 +114,23 @@ class GeminiClient:
                                "Подождите (суточный лимит сбрасывается в полночь по тихоокеанскому времени), "
                                "снизьте GEMINI_RPM или повторите запуск — завершённые вызовы возьмутся из кэша.") from e
 
-    def _config(self, model: str, schema: type[BaseModel], minimal: bool):
+    # thinking depth per stage when thinking_level == "auto": shallow where the task is mechanical,
+    # deep where cross-checking is needed (measured: contradictions are missed at "medium")
+    STAGE_THINKING = {"segment": "low", "per_req": "medium", "critic": "medium", "set": "high", "contradictions": "high"}
+
+    def effective_thinking(self, tag: str) -> str:
+        return self.STAGE_THINKING.get(tag, "medium") if self.thinking_level == "auto" else self.thinking_level
+
+    def _config(self, model: str, schema: type[BaseModel], minimal: bool, tag: str = ""):
         from google.genai import types
 
         kwargs: dict = dict(response_mime_type="application/json", response_json_schema=flat_schema(schema),
                             max_output_tokens=32768)
         if not minimal:
             if is_modern(model):
-                if self.thinking_level and self.thinking_level != "default":
-                    kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=self.thinking_level)
+                level = self.effective_thinking(tag)
+                if level and level != "default":
+                    kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=level)
             else:
                 kwargs.update(temperature=0.0, seed=7)
         return kwargs
@@ -136,6 +147,7 @@ class GeminiClient:
         minimal = model in self._no_extras
         delay = 4.0
         empties = 0
+        server_errs = 0
         for attempt in range(1, 8):
             if self.max_requests and self.stats.requests >= self.max_requests:
                 raise LLMError(f"Достигнут лимит запросов на прогон (--max-requests {self.max_requests}); "
@@ -143,7 +155,7 @@ class GeminiClient:
             self._throttle()
             try:
                 self.stats.requests += 1
-                cfg = types.GenerateContentConfig(system_instruction=system, **self._config(model, schema, minimal))
+                cfg = types.GenerateContentConfig(system_instruction=system, **self._config(model, schema, minimal, tag))
                 t0 = time.time()
                 resp = self._client.models.generate_content(model=model, contents=prompt, config=cfg)
                 um = getattr(resp, "usage_metadata", None)
@@ -186,6 +198,9 @@ class GeminiClient:
                     _log(f"[llm] 400 при расширенных параметрах ({msg[:120]}); повторяю с минимальной конфигурацией")
                     continue
                 if code >= 500 or code in (408, 409):
+                    server_errs += 1
+                    if server_errs >= 2:  # model is overloaded/unavailable right now: don't burn minutes, switch model
+                        raise _ModelExhausted(f"{model}: повторные ошибки сервера {code}") from e
                     self.stats.retries += 1
                     _log(f"[llm] {code} сервер; повтор через {delay:.0f} с")
                     time.sleep(delay)

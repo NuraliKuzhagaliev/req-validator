@@ -106,7 +106,23 @@ def test_invalid_json_is_retried_with_feedback(tmp_path, monkeypatch):
     assert c.stats.invalid_json == 1
 
 
+def test_thinking_depth_is_per_stage_in_auto_mode(tmp_path, monkeypatch):
+    c, _ = _client(lambda m, n: _resp({"items": []}), tmp_path, monkeypatch, thinking_level="auto")
+    assert c.effective_thinking("contradictions") == "high" and c.effective_thinking("segment") == "low"
+    fixed, _ = _client(lambda m, n: _resp({"items": []}), tmp_path, monkeypatch, thinking_level="medium")
+    assert fixed.effective_thinking("contradictions") == "medium"
+
+
 def test_flat_schema_has_no_refs():
     from reqvalidator.checks.schemas import SetResult
 
     assert "$ref" not in json.dumps(flat_schema(SetResult)) and "$defs" not in json.dumps(flat_schema(SetResult))
+
+
+def test_flat_schema_keeps_fields_named_title_and_required():
+    from reqvalidator.checks.schemas import PerReqResult
+
+    fl = flat_schema(PerReqResult)
+    viol = fl["properties"]["verdicts"]["items"]["properties"]["violations"]["items"]
+    assert "title" in viol["properties"] and "title" in viol["required"]
+    assert all(r in viol["properties"] for r in viol["required"])
