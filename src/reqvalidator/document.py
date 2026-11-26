@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -15,10 +16,15 @@ _MD = dict.fromkeys(map(ord, "*_|#>"), " ")
 _DASH = dict.fromkeys(map(ord, "–—−‑"), "-")
 
 
-def normalize(s: str) -> str:
-    """Casefold, strip quotes/markdown, unify dashes and whitespace (for quote matching)."""
-    s = unicodedata.normalize("NFKC", s).translate(_QUOTES).translate(_MD).translate(_DASH)
-    s = s.casefold().replace("ё", "е")
+_INVISIBLE = dict.fromkeys(list(range(0x200B, 0x2010)) + [0x2060, 0xFEFF, 0xAD], None)
+
+
+def normalize(s: str, keep_case: bool = False) -> str:
+    """Strip invisible chars/quotes/markdown, unify dashes and whitespace, casefold (for quote matching).
+    With keep_case=True the original letter case is kept (used before pattern matching on raw text)."""
+    s = unicodedata.normalize("NFKC", s).translate(_INVISIBLE).translate(_QUOTES).translate(_MD).translate(_DASH)
+    if not keep_case:
+        s = s.casefold().replace("ё", "е")
     s = re.sub(r"-\s*\n\s*", "", s)
     return re.sub(r"\s+", " ", s).strip()
 
@@ -79,9 +85,10 @@ class Document:
     def fuzzy(self, quote: str, threshold: float = 0.88) -> tuple[int, int, float, str] | None:
         """Best fuzzy window match: (line_i, line_j, ratio, matched_text) or None."""
         self._build()
-        q = normalize(quote)
+        q = normalize(quote)[:300]  # prompts ask for <= 220 chars; cap to bound the cost
         if len(q) < 8 or not self._norm:
             return None
+        deadline = time.monotonic() + 3.0  # hard time budget per quote
         n = len(q)
         step = max(1, n // 8)
         text = self._norm
@@ -89,6 +96,8 @@ class Document:
         probes = {q[:4], q[-4:], q[n // 2:n // 2 + 4]}
         for w in (n, int(n * 1.15) + 1, max(8, int(n * 0.85))):
             for start in range(0, max(1, len(text) - w + 1), step):
+                if time.monotonic() > deadline:
+                    break
                 chunk = text[start:start + w]
                 if not any(p in chunk for p in probes):
                     continue

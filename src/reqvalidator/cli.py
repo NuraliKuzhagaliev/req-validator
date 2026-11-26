@@ -44,6 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cache-dir", default=None, help="каталог кэша (по умолчанию .reqvalidator_cache рядом с запуском)")
     p.add_argument("--rpm", type=float, default=None, help="лимит запросов в минуту на стороне клиента (по умолчанию $GEMINI_RPM или 8)")
     p.add_argument("--thinking", default=None, help="thinking_level для моделей Gemini 3.5+ (minimal|low|medium|high|default)")
+    p.add_argument("--max-requests", type=int, default=None,
+                   help="жёсткий лимит запросов к LLM на прогон (по умолчанию 80; 0 = без лимита)")
     p.add_argument("--verbose", "-v", action="store_true")
     p.add_argument("--version", action="version", version=f"reqvalidator {__version__} (prompts {PROMPT_VERSION})")
     return p
@@ -68,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     def say(msg: str) -> None:
         print(msg, flush=True)
 
+    out_path = Path(args.output)
+    targets = [out_path] + ([out_path.with_suffix(".html"), out_path.with_suffix(".json")] if args.format == "all" else [])
+    if any(t.resolve() == Path(args.input).resolve() for t in targets) or \
+            (args.format == "all" and out_path.suffix.lower() in (".html", ".json")):
+        print("Ошибка: путь отчёта совпадает с входным документом или с другим форматом отчёта "
+              "(при --format all укажите --output с суффиксом .md).", file=sys.stderr)
+        return 2
     try:
         doc = load_document(args.input)
     except LoadError as e:
@@ -100,7 +109,9 @@ def main(argv: list[str] | None = None) -> int:
         cache = ResponseCache(Path(args.cache_dir or ".reqvalidator_cache"), enabled=not args.no_cache)
         rpm = args.rpm or float(os.environ.get("GEMINI_RPM") or 8)
         thinking = args.thinking or os.environ.get("GEMINI_THINKING_LEVEL") or "medium"
-        llm = GeminiClient(key, model, fallback, rpm=rpm, cache=cache, thinking_level=thinking, verbose=args.verbose)
+        max_req = 80 if args.max_requests is None else args.max_requests
+        llm = GeminiClient(key, model, fallback, rpm=rpm, cache=cache, thinking_level=thinking, verbose=args.verbose,
+                           max_requests=max_req)
         say(f"Модель: {model} (резервная: {fallback}), лимит {rpm:g} запросов/мин, кэш: {'выкл.' if args.no_cache else cache.dir}")
     else:
         say("Режим offline: LLM не используется.")

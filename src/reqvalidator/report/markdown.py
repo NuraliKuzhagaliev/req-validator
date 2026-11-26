@@ -56,7 +56,35 @@ def finding_block(f: Finding, with_req: bool = False) -> str:
     return "\n".join(lines)
 
 
+def safe(s: str) -> str:
+    """Neutralise markdown/HTML injection from document- or model-derived text (no fake headings, links, images, tags)."""
+    s = re.sub(r"\s+", " ", s or "").strip()
+    for ch, rep in (("<", "&lt;"), (">", "&gt;"), ("[", "\\["), ("]", "\\]"), ("`", "'")):
+        s = s.replace(ch, rep)
+    return re.sub(r"^(#+|[-*+]|\d+\.)\s", lambda m: "\\" + m.group(0), s)
+
+
+def sanitized(r: RunResult) -> RunResult:
+    """Copy of the run result whose free-text fields are safe to embed in markdown."""
+    import dataclasses
+
+    def fix(f: Finding) -> Finding:
+        g = f.model_copy(deep=True)
+        for name in ("title", "explanation", "suggestion", "acceptance_hint", "critic_note"):
+            setattr(g, name, safe(getattr(g, name)))
+        for e in g.evidence:
+            e.quote, e.location = safe(e.quote), safe(e.location)
+        return g
+
+    reqs = [x.model_copy(update={"text": safe(x.text), "section": safe(x.section)}) for x in r.seg.requirements]
+    ctx = [(b.model_copy(update={"text": safe(b.text)}), safe(why)) for b, why in r.seg.context]
+    seg = dataclasses.replace(r.seg, requirements=reqs, context=ctx)
+    return dataclasses.replace(r, seg=seg, findings=[fix(f) for f in r.findings],
+                               rejected_by_critic=[fix(f) for f in r.rejected_by_critic])
+
+
 def build_markdown(r: RunResult) -> str:
+    r = sanitized(r)
     p, sc = r.passport, r.score
     offline = p["mode"].startswith("offline")
     reqs: list[Requirement] = r.seg.requirements

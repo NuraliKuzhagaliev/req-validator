@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY src ./src
 COPY README.md .env.example ./
+RUN mkdir -p /app/.reqvalidator_cache && chown -R agent /app
 
 # Never bake secrets into the image: pass the key at run time (--env-file .env or -e GEMINI_API_KEY=...).
 USER agent

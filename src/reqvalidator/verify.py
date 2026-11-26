@@ -74,6 +74,8 @@ def verify_findings(doc: Document, findings: list[Finding], reqs: list[Requireme
             if verify_evidence(doc, ev) != "none":
                 st.reanchored += 1
                 ok = True
+                if f.severity in ("critical", "major"):  # no verbatim quote -> cannot be a top-severity finding
+                    f.original_severity, f.severity = f.severity, "minor"
         if not f.evidence:
             ok, reason = False, "нет цитаты"
         if ok:

@@ -66,7 +66,11 @@ def structured_call(raw_call: Callable[[str], str], user: str, schema: type[T], 
             return parse_structured(text, schema), text
         except (ValidationError, json.JSONDecodeError, ValueError) as e:
             stats.invalid_json += 1
-            last_err = str(e)[:400]
+            # only error types/paths go back to the model: never echo document-influenced output
+            if isinstance(e, ValidationError):
+                last_err = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['type']}" for x in e.errors()[:8])
+            else:
+                last_err = "невалидный JSON"
             prompt = (f"{user}\n\n[СИСТЕМНОЕ СООБЩЕНИЕ] Предыдущий ответ не прошёл проверку JSON-схемы: {last_err}\n"
                       "Верни только валидный JSON строго по схеме, без пояснений.")
     raise LLMError(f"Модель не вернула валидный JSON после {max_format_retries + 1} попыток: {last_err}")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import yaml
@@ -17,6 +18,6 @@ def test_expert_quotes_exist_in_document():
 
 
 def test_organizer_document_is_untouched():
-    import hashlib
-    h = hashlib.sha256((ROOT / "docs" / "requirements.md").read_bytes()).hexdigest()
-    assert h == "8c2b35d617f1629bef0871ec058658b51b2dc093b75eadb3cb59487f4e7da6b5"
+    crlf, lf = bytes([13, 10]), bytes([10])
+    raw = (ROOT / "docs" / "requirements.md").read_bytes().replace(crlf, lf)  # upstream blob is LF
+    assert hashlib.sha256(raw).hexdigest() == "e7dae55e5453a250d93e335f5ff9c7f775f4457ccddd333f4a67e47b20d74381"

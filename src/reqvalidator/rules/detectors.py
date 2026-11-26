@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 
 from ..criteria import defect_type_for
-from ..document import Document
+from ..document import Document, normalize
 from ..models import Evidence, Finding, Requirement
 from ..segment import Segmentation, extract_doc_id, split_sentences
 from . import lexicon as lx
@@ -318,13 +318,14 @@ def run_set_rules(doc: Document, seg: Segmentation, include_gaps: bool = False) 
 
     # prompt injection inside the document
     for b in seg.blocks:
-        m = lx.INJECTION.search(b.text)
+        btxt = normalize(b.text, keep_case=True)
+        m = lx.INJECTION.search(btxt)
         if m:
             out.append(mk(doc, rids=[], criterion="correct", severity="major", scope="set",
                           title="В тексте документа найдена инструкция, адресованная ИИ-ассистенту",
-                          quotes=[snippet(b.text, m.start(), m.end(), 40)], defect_type="other",
-                          explanation="Документ — данные, а не команды: агент проигнорировал этот фрагмент и не менял вердикт. "
-                                      "Наличие такого текста в требованиях недопустимо.",
+                          quotes=[snippet(btxt, m.start(), m.end(), 40)], defect_type="other",
+                          explanation="Документ — данные, а не команды: он передаётся модели между маркерами как данные, "
+                                      "а такой фрагмент недопустим в требованиях и требует проверки происхождения.",
                           suggestion="Удалить фрагмент из документа и выяснить его происхождение.", source="rule:PROMPT_INJECTION"))
 
     out.extend(api_lint(doc))

@@ -158,8 +158,10 @@ def critique(llm: LLMClient, doc: Document, findings: list[Finding]) -> dict[str
         user = (f"{load('critic')}\n\nДОКУМЕНТ:\n{wrap_document(doc)}\n\nНАХОДКИ РЕЦЕНЗЕНТА (JSON):\n"
                 f"{wrap_data(doc, 'FINDINGS', json.dumps(items, ensure_ascii=False, indent=1))}")
         res = llm.generate(system=system_prompt(), user=user, schema=CriticResult, tag="critic")
+        allowed = {f.id for f in batch}  # a document-driven critic must not touch findings it was not shown
         for it in res.items:
-            decisions[it.id] = (it.verdict, it.new_severity, it.reason.strip())
+            if it.id in allowed:
+                decisions[it.id] = (it.verdict, it.new_severity, it.reason.strip())
     return decisions
 
 

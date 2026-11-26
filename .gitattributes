@@ -1,3 +1,2 @@
 * text=auto
-docs/requirements.md -text
 *.sh text eol=lf

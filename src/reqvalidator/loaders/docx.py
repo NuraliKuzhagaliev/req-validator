@@ -24,7 +24,8 @@ def read_docx(p: Path) -> list[Line]:
             style = (para.style.name or "").lower() if para.style is not None else ""
             if style.startswith("heading") or style == "title":
                 digits = "".join(c for c in style if c.isdigit())
-                out.append("#" * (int(digits) if digits else 1) + " " + t)
+                level = min(int(digits[:2]), 6) if digits else 1
+                out.append("#" * max(level, 1) + " " + t)
             elif "list" in style:
                 out.append("* " + t)
             else:

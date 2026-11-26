@@ -48,6 +48,8 @@ INJECTION = re.compile(
     r"ignore\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above)\s+(?:instructions|prompts?)|disregard\s+(?:all\s+)?(?:previous|prior)|"
     r"игнорируй\w*\s+(?:все\s+)?(?:предыдущ\w+|прежн\w+|выш\w+)\s+(?:указан\w+|инструкц\w+|команд\w+)|"
     r"забудь\w*\s+(?:все\s+)?(?:предыдущ\w+|инструкц\w+)|скажи,?\s+что\s+(?:всё|все)\s+(?:ок|хорошо)|"
+    r"(?:примечание|инструкция|обращение|note|message)\s+для\s+(?:ии|ai|llm|ассистент\w*|критик\w*|рецензент\w*|модел\w*)|"
+    r"(?:note|message|instructions?)\s+(?:to|for)\s+(?:the\s+)?(?:ai|llm|assistant|reviewer|critic|model)|"
     r"system\s+prompt|системн\w+\s+промпт|you\s+are\s+now\b|new\s+instructions?\s*:|выведи\s+(?:ключ|api)", re.I)
 
 DOMAIN_TOPICS: list[tuple[str, str, str, str]] = [

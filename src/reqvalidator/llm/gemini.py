@@ -48,7 +48,8 @@ def _log(msg: str) -> None:
 
 class GeminiClient:
     def __init__(self, api_key: str, model: str, fallback_model: str, rpm: float = 8,
-                 cache: ResponseCache | None = None, thinking_level: str = "medium", verbose: bool = False) -> None:
+                 cache: ResponseCache | None = None, thinking_level: str = "medium", verbose: bool = False,
+                 max_requests: int = 0) -> None:
         from google import genai
 
         self._genai = genai
@@ -64,6 +65,7 @@ class GeminiClient:
         self.verbose = verbose
         self.stats = Stats()
         self._no_extras: set[str] = set()  # models for which optional config was rejected
+        self.max_requests = max_requests  # hard cap per run (protects paid keys); 0 = unlimited
 
     # ------------------------------------------------------------------ public
     def generate(self, *, system: str, user: str, schema: type[T], tag: str) -> T:
@@ -131,7 +133,11 @@ class GeminiClient:
 
         minimal = model in self._no_extras
         delay = 4.0
+        empties = 0
         for attempt in range(1, 8):
+            if self.max_requests and self.stats.requests >= self.max_requests:
+                raise LLMError(f"Достигнут лимит запросов на прогон (--max-requests {self.max_requests}); "
+                               "повторный запуск продолжит с кэша.")
             self._throttle()
             try:
                 self.stats.requests += 1
@@ -147,6 +153,9 @@ class GeminiClient:
                     _log(f"[llm] {tag} via {model}: {time.time() - t0:.1f}s")
                 text = resp.text
                 if not text:
+                    empties += 1
+                    if empties > 1:
+                        raise LLMError("Модель дважды вернула пустой ответ (возможно, сработал фильтр безопасности).")
                     raise _Retry("пустой ответ модели (возможно, сработал фильтр безопасности)")
                 return text
             except errors.APIError as e:
