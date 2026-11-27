@@ -17,6 +17,7 @@ def build_json(r: RunResult) -> str:
         "requirements": [x.model_dump() for x in r.seg.requirements],
         "excluded_blocks": [{"line": b.line_start, "reason": why, "text": b.text} for b, why in r.seg.context],
         "findings": [f.model_dump() for f in r.findings],
+        "clarifications": [c.model_dump() for c in r.clarifications],
         "rejected_by_critic": [f.model_dump() for f in r.rejected_by_critic],
         "dropped_unverified": r.vstats.dropped,
         "warnings": r.warnings,

@@ -19,10 +19,12 @@ ISO/IEC/IEEE 29148:2018 (п. 5.2.5, 5.2.6) и IEEE Std 830-1998 (п. 4.3) и з�
 Документ требований публикуется отдельно в [репозитории кейса](https://github.com/BCC-HUB/ai-requirements-validator-task). Для воспроизводимого демо клонируйте его рядом с этим репозиторием в папку `case-input` и добавьте Gemini-ключ в локальный `.env` (см. `.env.example`). Из PowerShell в корне `req-validator` выполните:
 
 ```powershell
-.\run.ps1 ..\case-input\docs\requirements.md reports\report.md --format all
+.\run.ps1 ..\case-input\docs\requirements.md reports\report.md --format all --interactive-clarification
 ```
 
-При первом запуске скрипт создаст виртуальное окружение и установит зависимости. Полный прогон сохранит `reports/report.md`, `reports/report.html` и `reports/report.json`; папка `reports/` исключена из Git. В репозитории уже доступен [пример итогового прогона](examples/report_llm.md).
+Флаг `--interactive-clarification` в этой команде включает показ критерия уточнения: агент задаст до пяти приоритетных вопросов заказчику, а непустые ответы запишет в отчёт. Ответы не пересчитывают оценку автоматически: согласованные решения нужно внести в исходное ТЗ и запустить анализ ещё раз. Не вводите секреты и персональные данные.
+
+При первом запуске скрипт создаст виртуальное окружение и установит зависимости. Полный прогон сохранит `reports/report.md`, `reports/report.html` и `reports/report.json`; папка `reports/` исключена из Git. В репозитории уже доступны [пример итогового прогона](examples/report_llm.md) и [сценарий трёхминутной демонстрации](DEMO.md).
 
 ## Чем это отличается от «одного промпта»
 
@@ -92,7 +94,7 @@ python -m reqvalidator --input docs/requirements.md --output x.md --dry-run     
 
 | Роль | Модель | Почему |
 | :--- | :--- | :--- |
-| Основная | `gemini-3.5-flash-lite` | бесплатный тариф, быстрая (≈ 1–8 с на запрос), структурированный JSON; **проверено живым ключом 2026-11-27** |
+| Основная | `gemini-3.5-flash-lite` | бесплатный тариф, структурированный JSON; **проверено живым ключом 2026-11-27** |
 | Резервная | `gemini-4-hydrogen` | сильнее, но медленная и временами 503; подключается автоматически при исчерпании квоты или повторных 5xx основной |
 
 Примечание: `gemini-3.8-flash` и `gemini-3.6-flash` в документации помечены как доступные на free-tier, но при проверке 2026-11-27 стабильно возвращали 504 даже на тривиальный запрос, поэтому по умолчанию не используются (их можно включить через `GEMINI_MODEL`).
@@ -117,9 +119,10 @@ python -m reqvalidator --input docs/requirements.md --output x.md --dry-run     
 | `--dry-run` | разбор + оценка числа запросов, без вызовов |
 | `--no-cache`, `--cache-dir` | кэш ответов LLM (по умолчанию `.reqvalidator_cache/`) |
 | `--no-critic` | пропустить проход критика |
+| `--interactive-clarification` | интерактивно ответить на до пяти вопросов заказчику и включить ответы в отчёт |
 | `--rpm`, `--thinking`, `-v` | лимит запросов в минуту, `thinking_level`, подробный лог |
 
-Коды выхода: `0` — отчёт записан, `2` — нет/не читается входной файл, `3` — нет или не принят ключ, `4` — ошибка LLM.
+Коды выхода: `0` — отчёт записан, `2` — некорректный ввод или интерактивный режим без терминала, `3` — нет или не принят ключ, `4` — ошибка LLM.
 
 ## Структура отчёта (`report.md`)
 
@@ -224,5 +227,5 @@ ruff check src tests
 Russian report. Quick start: get a free key at <https://aistudio.google.com/apikey>, put it in `.env` as `GEMINI_API_KEY`,
 `pip install -r requirements.txt`, then
 `python -m reqvalidator --input docs/requirements.md --output reports/report.md` (or `./run.sh in out`, `.\run.ps1 in out`).
-Default model `gemini-3.8-flash`, fallback `gemini-3.5-flash-lite`. Every finding is verified against the source text
+Default model `gemini-3.5-flash-lite`, fallback `gemini-4-hydrogen`. Every finding is verified against the source text
 quote-by-quote; unverifiable findings are dropped and counted. `--offline` runs deterministic checks only.

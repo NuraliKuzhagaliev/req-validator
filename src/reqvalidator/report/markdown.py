@@ -80,7 +80,9 @@ def sanitized(r: RunResult) -> RunResult:
     ctx = [(b.model_copy(update={"text": safe(b.text)}), safe(why)) for b, why in r.seg.context]
     seg = dataclasses.replace(r.seg, requirements=reqs, context=ctx)
     return dataclasses.replace(r, seg=seg, findings=[fix(f) for f in r.findings],
-                               rejected_by_critic=[fix(f) for f in r.rejected_by_critic])
+                               rejected_by_critic=[fix(f) for f in r.rejected_by_critic],
+                               clarifications=[c.model_copy(update={"question": safe(c.question), "answer": safe(c.answer)})
+                                               for c in r.clarifications])
 
 
 def build_markdown(r: RunResult) -> str:
@@ -94,6 +96,11 @@ def build_markdown(r: RunResult) -> str:
         if f.scope == "requirement" and f.req_ids:
             by_req[f.req_ids[0]].append(f)
     set_f = [f for f in r.findings if not (f.scope == "requirement" and f.req_ids)]
+    clarification_findings = sorted(
+        [f for f in set_f if f.criterion == "set_complete"
+         and f.suggestion.partition(":")[0].strip().casefold() == "вопрос заказчику"],
+        key=lambda f: (-f.priority, f.id),
+    )
     viol = [f for f in r.findings if f.severity != "info"]
     out: list[str] = []
     a = out.append
@@ -142,6 +149,11 @@ def build_markdown(r: RunResult) -> str:
     a("\n**Что исправить в первую очередь** (по тяжести и числу зависимых требований):\n")
     for n, f in enumerate(first_fix, 1):
         a(f"{n}. **{f.id}** — {f.title}. {f.suggestion}")
+    if clarification_findings:
+        a("\n**Вопросы заказчику, которые блокируют уточнение требований:**\n")
+        for n, f in enumerate(clarification_findings[:5], 1):
+            question = f.suggestion.partition(":")[2].strip()
+            a(f"{n}. **{f.id}** — {question}")
     a("")
 
     # 3. summary
@@ -240,6 +252,14 @@ def build_markdown(r: RunResult) -> str:
         a("")
     else:
         a("Существенных пропусков не найдено.\n")
+    if r.clarifications:
+        a("### Ответы заказчика (интерактивное уточнение)\n")
+        a("Ответы зафиксированы как контекст для команды. Исходная оценка не пересчитана: внесите согласованные решения "
+          "в документ требований и запустите агента повторно.\n")
+        a("| ID вопроса | Вопрос | Ответ заказчика |\n| :--- | :--- | :--- |")
+        for c in r.clarifications:
+            a(f"| {cell(c.finding_id)} | {cell(c.question)} | {cell(c.answer)} |")
+        a("")
     a("### 6.3 Дубли, терминология, ссылки, трассируемость, ранжирование, версионность, реализуемость\n")
     if other:
         for k in SET_KEYS:

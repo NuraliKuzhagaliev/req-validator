@@ -41,6 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="показать разбор документа и оценку числа запросов, не вызывая модель")
     p.add_argument("--no-cache", action="store_true", help="не использовать кэш ответов LLM")
     p.add_argument("--no-critic", action="store_true", help="пропустить проход критика (экономит 1–3 запроса)")
+    p.add_argument("--interactive-clarification", action="store_true",
+                   help="задать до 5 вопросов заказчику и записать ответы в отчёт")
     p.add_argument("--cache-dir", default=None, help="каталог кэша (по умолчанию .reqvalidator_cache рядом с запуском)")
     p.add_argument("--rpm", type=float, default=None, help="лимит запросов в минуту на стороне клиента (по умолчанию $GEMINI_RPM или 8)")
     p.add_argument("--thinking", default=None, help="thinking_level для моделей Gemini 3.5+ (auto = по этапам; либо low|medium|high|default для всех)")
@@ -60,12 +62,57 @@ def _load_env() -> None:
         pass
 
 
+def _ask_clarifications(result, say) -> None:
+    from .models import ClarificationAnswer
+
+    candidates = []
+    seen: set[str] = set()
+    for finding in sorted(result.findings, key=lambda f: (-f.priority, f.id)):
+        if finding.scope != "set" or finding.criterion != "set_complete":
+            continue
+        prefix, sep, question = finding.suggestion.partition(":")
+        if not sep or prefix.strip().casefold() != "вопрос заказчику":
+            continue
+        question = question.strip()
+        key = question.casefold()
+        if question and key not in seen:
+            candidates.append((finding, question))
+            seen.add(key)
+        if len(candidates) == 5:
+            break
+
+    if not candidates:
+        say("Агент не сформировал вопросов для уточнения.")
+        return
+
+    say("\nУточнения заказчику (до 5 вопросов). Ответы попадут в отчёт, но не изменят исходную оценку автоматически. "
+        "Не вводите секретные или персональные данные.")
+    for index, (finding, question) in enumerate(candidates, 1):
+        say(f"\nВопрос {index}/{len(candidates)} · {finding.id}: {question}")
+        try:
+            answer = input("Ответ (Enter — пропустить): ").strip()
+        except EOFError:
+            say("Ввод завершён; оставшиеся вопросы останутся без ответа в отчёте.")
+            break
+        if answer:
+            result.clarifications.append(ClarificationAnswer(
+                finding_id=finding.id, question=question, answer=answer[:2000]
+            ))
+    if result.clarifications:
+        say(f"Зафиксировано ответов: {len(result.clarifications)}. "
+            "Внесите согласованные решения в исходное ТЗ и повторите анализ, чтобы пересчитать оценку.")
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     args = build_parser().parse_args(argv)
     _load_env()
+
+    if args.interactive_clarification and not sys.stdin.isatty():
+        print("Ошибка: --interactive-clarification требует интерактивный терминал.", file=sys.stderr)
+        return 2
 
     def say(msg: str) -> None:
         print(msg, flush=True)
@@ -127,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     except LLMError as e:
         print(f"Ошибка LLM: {e}", file=sys.stderr)
         return 4
+    if args.interactive_clarification:
+        _ask_clarifications(result, say)
     paths = write_reports(result, Path(args.output), args.format)
     sc = result.score
     say("")

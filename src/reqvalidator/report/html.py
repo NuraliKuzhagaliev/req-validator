@@ -42,6 +42,11 @@ def _f(f: Finding) -> str:
 
 def build_html(r: RunResult) -> str:
     p, sc = r.passport, r.score
+    questions = sorted(
+        [f for f in r.findings if f.scope == "set" and f.criterion == "set_complete"
+         and f.suggestion.partition(":")[0].strip().casefold() == "вопрос заказчику"],
+        key=lambda f: (-f.priority, f.id),
+    )[:5]
     parts = [f"<h1>Отчёт о проверке требований</h1><p class='mut'>{e(p['title'])} · сформировано агентом {e(p['agent'])}</p>",
              f"<div class='card'><div class='light'>{e(sc.light_ru)}</div>Индекс качества RQS: <b>{sc.rqs}/100</b> · "
              f"требований: {len(r.seg.requirements)} · "
@@ -57,6 +62,10 @@ def build_html(r: RunResult) -> str:
                        for x in r.seg.requirements) + "</table>",
              "<div class='bar'>" + "".join(f"<button data-s='{s}'>{SEVERITY_ICON[s]} {e(SEVERITY_RU[s])}</button>" for s in SEVERITIES) + "</div>",
              "<h2>Проверка требований</h2>"]
+    if questions:
+        parts.insert(2, "<div class='card'><b>Вопросы заказчику для уточнения</b><ol>"
+                     + "".join(f"<li><b>{e(f.id)}</b> — {e(f.suggestion.partition(':')[2].strip())}</li>"
+                              for f in questions) + "</ol></div>")
     by_req: dict[str, list[Finding]] = {}
     for f in r.findings:
         if f.scope == "requirement" and f.req_ids:
@@ -68,5 +77,12 @@ def build_html(r: RunResult) -> str:
                      f"<p class='mut'>{e(x.text[:500])}</p>{''.join(_f(f) for f in fs) or '<p>Нарушений не выявлено.</p>'}</details>")
     parts.append("<h2>Проверка набора в целом</h2>")
     parts.extend(_f(f) for f in r.findings if not (f.scope == "requirement" and f.req_ids))
+    if r.clarifications:
+        parts.append("<h2>Ответы заказчика (интерактивное уточнение)</h2>"
+                     "<p>Ответы зафиксированы как контекст для команды. Исходная оценка не пересчитана: "
+                     "внесите согласованные решения в документ требований и запустите агента повторно.</p>"
+                     "<table><tr><th>ID вопроса</th><th>Вопрос</th><th>Ответ заказчика</th></tr>"
+                     + "".join(f"<tr><td>{e(c.finding_id)}</td><td>{e(c.question)}</td><td>{e(c.answer)}</td></tr>"
+                              for c in r.clarifications) + "</table>")
     return (f"<!doctype html><html lang='ru'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Отчёт: {e(p['title'])}</title><style>{CSS}</style></head><body>{''.join(parts)}<script>{JS}</script></body></html>")

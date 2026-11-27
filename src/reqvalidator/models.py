@@ -75,6 +75,12 @@ class Finding(BaseModel):
     priority: float = 0.0
 
 
+class ClarificationAnswer(BaseModel):
+    finding_id: str
+    question: str
+    answer: str
+
+
 class Section(BaseModel):
     title: str
     path: str

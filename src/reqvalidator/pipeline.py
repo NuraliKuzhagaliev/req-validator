@@ -14,7 +14,7 @@ from .checks import llm_checks as lc
 from .criteria import SEVERITY_RANK
 from .document import Document, normalize
 from .llm.base import LLMAuthError, LLMClient, LLMError
-from .models import Finding, Requirement
+from .models import ClarificationAnswer, Finding, Requirement
 from .rules import run_all_rules
 from .scoring import Score, compute, prioritise
 from .segment import Segmentation, build_segmentation, parse_blocks
@@ -31,6 +31,7 @@ class RunResult:
     score: Score
     passport: dict
     warnings: list[str] = field(default_factory=list)
+    clarifications: list[ClarificationAnswer] = field(default_factory=list)
 
 
 def agent_version() -> str:
@@ -67,6 +68,23 @@ def _similar(a: Finding, b: Finding) -> bool:
     return True
 
 
+def _cross_scope_duplicate(a: Finding, b: Finding) -> bool:
+    """Collapse a per-requirement correctness warning subsumed by a set contradiction on the same cited line."""
+    per_req, set_finding = (a, b) if a.scope == "requirement" else (b, a)
+    if per_req.scope != "requirement" or set_finding.scope != "set":
+        return False
+    if per_req.criterion != "correct" or set_finding.criterion != "set_consistent":
+        return False
+    if set_finding.defect_type != "contradiction" or not set(per_req.req_ids) & set(set_finding.req_ids):
+        return False
+    return any(
+        one.line_start is not None and one.line_start == two.line_start
+        and normalize(one.quote) and normalize(two.quote)
+        and (normalize(one.quote) in normalize(two.quote) or normalize(two.quote) in normalize(one.quote))
+        for one in per_req.evidence for two in set_finding.evidence
+    )
+
+
 def dedupe(findings: list[Finding]) -> list[Finding]:
     """Merge duplicates (rule vs LLM, set-level vs contradiction pass): keep the more severe / richer one."""
     kept: list[Finding] = []
@@ -74,9 +92,19 @@ def dedupe(findings: list[Finding]) -> list[Finding]:
     key = lambda x: (SEVERITY_RANK[x.severity], not x.source.startswith("llm"), x.criterion, x.title,  # noqa: E731
                      tuple(x.req_ids), x.evidence[0].quote if x.evidence else "")
     for f in sorted(findings, key=key):
-        dup = next((k for k in kept if _similar(k, f)), None)
+        dup = next((k for k in kept if _similar(k, f) or _cross_scope_duplicate(k, f)), None)
         if dup is None:
             kept.append(f)
+            continue
+        if _cross_scope_duplicate(dup, f):
+            # Keep the richer set-level contradiction; it already explains the shared line in context.
+            set_finding = f if f.scope == "set" else dup
+            per_req = dup if dup.scope == "requirement" else f
+            if SEVERITY_RANK[per_req.severity] < SEVERITY_RANK[set_finding.severity]:
+                set_finding.severity = per_req.severity
+            set_finding.priority = max(set_finding.priority, per_req.priority)
+            if dup.scope == "requirement":
+                kept[kept.index(dup)] = f
             continue
         if not dup.acceptance_hint and f.acceptance_hint:
             dup.acceptance_hint = f.acceptance_hint
