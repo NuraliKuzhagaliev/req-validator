@@ -14,6 +14,16 @@ ISO/IEC/IEEE 29148:2018 (п. 5.2.5, 5.2.6) и IEEE Std 830-1998 (п. 4.3) и з�
 
 Финальный отчёт по документу кейса: [Markdown](examples/report_llm.md) · [HTML](examples/report_llm.html) · [JSON](examples/report_llm.json).
 
+## Демо для организаторов
+
+Документ требований публикуется отдельно в [репозитории кейса](https://github.com/BCC-HUB/ai-requirements-validator-task). Для воспроизводимого демо клонируйте его рядом с этим репозиторием в папку `case-input` и добавьте Gemini-ключ в локальный `.env` (см. `.env.example`). Из PowerShell в корне `req-validator` выполните:
+
+```powershell
+.\run.ps1 ..\case-input\docs\requirements.md reports\report.md --format all
+```
+
+При первом запуске скрипт создаст виртуальное окружение и установит зависимости. Полный прогон сохранит `reports/report.md`, `reports/report.html` и `reports/report.json`; папка `reports/` исключена из Git. В репозитории уже доступен [пример итогового прогона](examples/report_llm.md).
+
 ## Чем это отличается от «одного промпта»
 
 1. **Каждая находка доказуема.** Цитата из документа проверяется программно (нормализованное сравнение + fuzzy ≥ 88%);
